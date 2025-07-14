@@ -2,13 +2,11 @@
 
 **I²C API for Tokio**
 
-[![Build Status][]](https://travis-ci.org/qu1x/tokio-i2c)
 [![Downloads][]](https://crates.io/crates/tokio-i2c)
 [![Version][]](https://crates.io/crates/tokio-i2c)
 [![Documentation][]](https://docs.rs/tokio-i2c)
 [![License][]](https://opensource.org/licenses/Fair)
 
-[Build Status]: https://travis-ci.org/qu1x/tokio-i2c.svg
 [Downloads]: https://img.shields.io/crates/d/tokio-i2c.svg
 [Version]: https://img.shields.io/crates/v/tokio-i2c.svg
 [Documentation]: https://docs.rs/tokio-i2c/badge.svg
@@ -38,7 +36,7 @@ extern crate tokio_i2c;
 
 ## License
 
-Copyright (c) 2018 Rouven Spreckels <n3vu0r@qu1x.org>
+Copyright © 2018, 2025 Rouven Spreckels <rs@qu1x.dev>
 
 Usage of the works is permitted provided that
 this instrument is retained with the works, so that
