@@ -1,4 +1,4 @@
-# Version 0.2.0 (2025-07-15)
+# Version 0.2.0 (2025-08-09)
 
   * Modernize legacy API.
 

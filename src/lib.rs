@@ -27,8 +27,6 @@
 //!
 //! [Linux I²C API]: https://www.kernel.org/doc/Documentation/i2c/dev-interface
 
-// TODO #![deny(missing_docs)]
-
 extern crate i2c_linux_sys;
 extern crate tokio;
 extern crate tokio_threadpool;
@@ -37,12 +35,33 @@ extern crate bitflags;
 #[macro_use]
 extern crate smallvec;
 
-use i2c_linux_sys::*;
+use i2c_linux_sys::{
+    Flags, I2C_FUNC_10BIT_ADDR, I2C_FUNC_I2C, I2C_FUNC_NOSTART, I2C_FUNC_PROTOCOL_MANGLING,
+    I2C_FUNC_SLAVE, I2C_FUNC_SMBUS_BLOCK_DATA, I2C_FUNC_SMBUS_BLOCK_PROC_CALL, I2C_FUNC_SMBUS_BYTE,
+    I2C_FUNC_SMBUS_BYTE_DATA, I2C_FUNC_SMBUS_EMUL, I2C_FUNC_SMBUS_HOST_NOTIFY,
+    I2C_FUNC_SMBUS_I2C_BLOCK, I2C_FUNC_SMBUS_PEC, I2C_FUNC_SMBUS_PROC_CALL, I2C_FUNC_SMBUS_QUICK,
+    I2C_FUNC_SMBUS_READ_BLOCK_DATA, I2C_FUNC_SMBUS_READ_BYTE, I2C_FUNC_SMBUS_READ_BYTE_DATA,
+    I2C_FUNC_SMBUS_READ_I2C_BLOCK, I2C_FUNC_SMBUS_READ_WORD_DATA, I2C_FUNC_SMBUS_WORD_DATA,
+    I2C_FUNC_SMBUS_WRITE_BLOCK_DATA, I2C_FUNC_SMBUS_WRITE_BYTE, I2C_FUNC_SMBUS_WRITE_BYTE_DATA,
+    I2C_FUNC_SMBUS_WRITE_I2C_BLOCK, I2C_FUNC_SMBUS_WRITE_WORD_DATA, I2C_M_IGNORE_NAK,
+    I2C_M_NO_RD_ACK, I2C_M_NOSTART, I2C_M_RD, I2C_M_RECV_LEN, I2C_M_REV_DIR_ADDR, I2C_M_STOP,
+    I2C_RDWR_IOCTL_MAX_MSGS, I2C_SMBUS_BLOCK_MAX, i2c_get_functionality, i2c_msg, i2c_pec,
+    i2c_rdwr, i2c_set_retries, i2c_set_slave_address, i2c_set_slave_address_10bit,
+    i2c_set_timeout_ms, i2c_smbus_block_process_call, i2c_smbus_process_call,
+    i2c_smbus_read_block_data, i2c_smbus_read_byte, i2c_smbus_read_byte_data,
+    i2c_smbus_read_i2c_block_data, i2c_smbus_read_word_data, i2c_smbus_write_block_data,
+    i2c_smbus_write_byte, i2c_smbus_write_byte_data, i2c_smbus_write_i2c_block_data,
+    i2c_smbus_write_quick, i2c_smbus_write_word_data,
+};
 use smallvec::{Array, SmallVec};
 use tokio::prelude::{Async::*, *};
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, ErrorKind::*, Read};
+use std::io::{
+    self,
+    ErrorKind::{UnexpectedEof, WouldBlock},
+    Read,
+};
 use std::mem::{MaybeUninit, transmute};
 use std::os::unix::io::{AsRawFd, IntoRawFd, RawFd};
 use std::path::Path;
@@ -79,21 +98,21 @@ impl<A> Message<A>
 where
     A: Array<Item = u8> + Send + 'static,
 {
-    pub fn is_read(&self) -> bool {
+    pub const fn is_read(&self) -> bool {
         self.flags.contains(MessageFlags::READ)
     }
-    pub fn is_write(&self) -> bool {
+    pub const fn is_write(&self) -> bool {
         !self.is_read()
     }
     fn as_i2c_msg(&mut self) -> i2c_msg {
         let mut flags = Flags::from_bits_truncate(self.flags.bits());
         if is_ten_bit(self.address) {
-            flags.insert(Flags::TEN)
-        };
+            flags.insert(Flags::TEN);
+        }
         i2c_msg {
             addr: to_address(self.address),
             flags,
-            len: self.data.len() as u16,
+            len: u16::try_from(self.data.len()).expect("too large message data"),
             buf: self.data.as_mut_ptr(),
         }
     }
@@ -147,16 +166,16 @@ bitflags! {
 const EXACT: u16 = 0x0100;
 
 impl From<Functionality> for MessageFlags {
-    fn from(functionality: Functionality) -> MessageFlags {
-        let mut flags = MessageFlags::READ | MessageFlags::EXACT | MessageFlags::RECEIVE_LEN;
+    fn from(functionality: Functionality) -> Self {
+        let mut flags = Self::READ | Self::EXACT | Self::RECEIVE_LEN;
         if functionality.contains(Functionality::PROTOCOL_MANGLING) {
-            flags.insert(MessageFlags::NACK);
-            flags.insert(MessageFlags::IGNORE_NACK);
-            flags.insert(MessageFlags::REVERSE_RW);
-            flags.insert(MessageFlags::STOP);
+            flags.insert(Self::NACK);
+            flags.insert(Self::IGNORE_NACK);
+            flags.insert(Self::REVERSE_RW);
+            flags.insert(Self::STOP);
         }
         if functionality.contains(Functionality::NO_START) {
-            flags.insert(MessageFlags::NO_START);
+            flags.insert(Self::NO_START);
         }
         flags
     }
@@ -164,11 +183,11 @@ impl From<Functionality> for MessageFlags {
 
 pub const TEN_BIT: u16 = 0xa000;
 
-fn is_ten_bit(address: u16) -> bool {
+const fn is_ten_bit(address: u16) -> bool {
     address & TEN_BIT == TEN_BIT
 }
 
-fn to_address(address: u16) -> u16 {
+const fn to_address(address: u16) -> u16 {
     address & !TEN_BIT
 }
 
@@ -188,10 +207,10 @@ where
     pub fn into_inner(self) -> F {
         self.bus
     }
-    pub fn inner_ref(&self) -> &F {
+    pub const fn inner_ref(&self) -> &F {
         &self.bus
     }
-    pub fn inner_mut(&mut self) -> &mut F {
+    pub const fn inner_mut(&mut self) -> &mut F {
         &mut self.bus
     }
 }
@@ -254,12 +273,15 @@ where
             address,
         }
     }
-    pub fn functionality(&self) -> Functionality {
+    pub const fn functionality(&self) -> Functionality {
         self.functionality
     }
     pub fn transfer_flags(&self) -> MessageFlags {
         self.functionality.into()
     }
+    /// # Panics
+    ///
+    /// Panics for more messages than `I2C_RDWR_IOCTL_MAX_MSGS`.
     pub fn transfer<A, M>(
         self,
         messages: SmallVec<M>,
@@ -273,6 +295,9 @@ where
             item: Some((messages, self)),
         }
     }
+    /// # Panics
+    ///
+    /// Panics for more total messages than `I2C_RDWR_IOCTL_MAX_MSGS`.
     pub fn transfers<A, M, T>(
         self,
         transfers: SmallVec<T>,
@@ -368,7 +393,7 @@ where
     /// `smbus_write_bit()`. An invalid PEC byte will not be acknowledged and
     /// result in an `io::Error`.
     ///
-    /// Available since version 1.1 of the SMBus specification.
+    /// Available since version 1.1 of the `SMBus` specification.
     pub fn smbus_set_pec(
         self,
         pec: bool,
@@ -556,7 +581,7 @@ where
     ///
     /// The data block length ranges from 1 to 32 bytes.
     ///
-    /// Available since version 2.0 of the SMBus specification.
+    /// Available since version 2.0 of the `SMBus` specification.
     ///
     /// ```text
     /// S address W [A] command  [A]
@@ -632,7 +657,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| i2c_set_retries(master.as_raw_fd(), self.retries))? {
+        if blocking_io(|| i2c_set_retries(master.as_raw_fd(), self.retries))? == Ready(()) {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -658,11 +683,11 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
-            let duration =
-                self.duration.as_secs() as usize * 1_000 + self.duration.subsec_millis() as usize;
+        if blocking_io(|| {
+            let duration = usize::try_from(self.duration.as_millis()).expect("too large duration");
             i2c_set_timeout_ms(master.as_raw_fd(), duration)
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -688,7 +713,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             let address = to_address(self.address);
             let ten_bit = is_ten_bit(self.address);
             if master.address.is_some_and(is_ten_bit) != ten_bit {
@@ -698,7 +723,8 @@ where
                 i2c_set_slave_address(master.as_raw_fd(), address, false)?;
             }
             Ok(())
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -727,7 +753,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut messages, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| i2c_transfer(master.as_raw_fd(), &mut messages))? {
+        if blocking_io(|| i2c_transfer(master.as_raw_fd(), &mut messages))? == Ready(()) {
             Ok(Ready((messages, master)))
         } else {
             self.item = Some((messages, master));
@@ -758,11 +784,12 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut transfers, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             transfers
                 .iter_mut()
                 .try_for_each(|messages| i2c_transfer(master.as_raw_fd(), messages))
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((transfers, master)))
         } else {
             self.item = Some((transfers, master));
@@ -791,7 +818,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut data, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             let functionality = master.functionality;
             if functionality.contains(Functionality::I2C)
                 && (!functionality.contains(Functionality::SMBUS_READ_I2C_BLOCK)
@@ -814,7 +841,7 @@ where
                     data = messages.swap_remove(1).data;
                     Ok(())
                 } else {
-                    Err(io::Error::new(io::ErrorKind::Other, "No slave address set"))
+                    Err(io::Error::other("No slave address set"))
                 }
             } else {
                 data.truncate(I2C_SMBUS_BLOCK_MAX);
@@ -829,7 +856,8 @@ where
                     },
                 )
             }
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((data, master)))
         } else {
             self.item = Some((data, master));
@@ -856,8 +884,9 @@ where
     type Error = io::Error;
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
+        type Messages<A> = SmallVec<[Message<A>; 1]>;
         let (data, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             let functionality = master.functionality;
             if functionality.contains(Functionality::I2C)
                 && (!functionality.contains(Functionality::SMBUS_READ_I2C_BLOCK)
@@ -883,7 +912,6 @@ where
                         let mut command_data = SmallVec::<A>::new();
                         command_data.push(self.command);
                         command_data.copy_from_slice(&data);
-                        type Messages<A> = SmallVec<[Message<A>; 1]>;
                         let mut messages = Messages::from_buf([Message {
                             address,
                             data: command_data,
@@ -901,7 +929,8 @@ where
             } else {
                 i2c_smbus_write_i2c_block_data(master.as_raw_fd(), self.command, &data)
             }
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready(master))
         } else {
             self.item = Some((data, master));
@@ -963,7 +992,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut data, mut master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             master.bus.read(&mut data).and_then(|len| {
                 if self.exact && len != data.len() {
                     Err(UnexpectedEof.into())
@@ -972,7 +1001,8 @@ where
                     Ok(())
                 }
             })
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((data, master)))
         } else {
             self.item = Some((data, master));
@@ -1000,7 +1030,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut data, mut master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             master.bus.write(data.as_mut_slice()).and_then(|len| {
                 if self.exact && len != data.len() {
                     Err(UnexpectedEof.into())
@@ -1009,7 +1039,8 @@ where
                     Ok(())
                 }
             })
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((data, master)))
         } else {
             self.item = Some((data, master));
@@ -1035,7 +1066,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| i2c_pec(master.as_raw_fd(), self.pec))? {
+        if blocking_io(|| i2c_pec(master.as_raw_fd(), self.pec))? == Ready(()) {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -1061,15 +1092,17 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             i2c_smbus_write_quick(
                 master.as_raw_fd(),
-                match self.bit {
-                    true => i2c_linux_sys::SmbusReadWrite::Read,
-                    false => i2c_linux_sys::SmbusReadWrite::Write,
+                if self.bit {
+                    i2c_linux_sys::SmbusReadWrite::Read
+                } else {
+                    i2c_linux_sys::SmbusReadWrite::Write
                 },
             )
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -1120,7 +1153,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| i2c_smbus_write_byte(master.as_raw_fd(), self.byte))? {
+        if blocking_io(|| i2c_smbus_write_byte(master.as_raw_fd(), self.byte))? == Ready(()) {
             Ok(Ready(master))
         } else {
             self.item = Some(master);
@@ -1175,8 +1208,8 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) =
-            blocking_io(|| i2c_smbus_write_byte_data(master.as_raw_fd(), self.command, self.data))?
+        if blocking_io(|| i2c_smbus_write_byte_data(master.as_raw_fd(), self.command, self.data))?
+            == Ready(())
         {
             Ok(Ready(master))
         } else {
@@ -1232,8 +1265,8 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let master = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) =
-            blocking_io(|| i2c_smbus_write_word_data(master.as_raw_fd(), self.command, self.data))?
+        if blocking_io(|| i2c_smbus_write_word_data(master.as_raw_fd(), self.command, self.data))?
+            == Ready(())
         {
             Ok(Ready(master))
         } else {
@@ -1292,7 +1325,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (mut data, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             data.truncate(I2C_SMBUS_BLOCK_MAX);
             i2c_smbus_read_block_data(master.as_raw_fd(), self.command, &mut data).and_then(|len| {
                 if self.exact && len != data.len() {
@@ -1302,7 +1335,8 @@ where
                     Ok(())
                 }
             })
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((data, master)))
         } else {
             self.item = Some((data, master));
@@ -1330,8 +1364,8 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (data, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) =
-            blocking_io(|| i2c_smbus_write_block_data(master.as_raw_fd(), self.command, &data))?
+        if blocking_io(|| i2c_smbus_write_block_data(master.as_raw_fd(), self.command, &data))?
+            == Ready(())
         {
             Ok(Ready(master))
         } else {
@@ -1363,7 +1397,7 @@ where
 
     fn poll(&mut self) -> Poll<Self::Item, Self::Error> {
         let (write_data, mut read_data, master) = self.item.take().expect(ERR_RESOLVED);
-        if let Ready(()) = blocking_io(|| {
+        if blocking_io(|| {
             read_data.truncate(I2C_SMBUS_BLOCK_MAX);
             i2c_smbus_block_process_call(
                 master.as_raw_fd(),
@@ -1379,7 +1413,8 @@ where
                     Ok(())
                 }
             })
-        })? {
+        })? == Ready(())
+        {
             Ok(Ready((read_data, master)))
         } else {
             self.item = Some((write_data, read_data, master));
@@ -1399,7 +1434,7 @@ where
             _ => Err(err),
         },
         Ok(NotReady) => Ok(NotReady),
-        Err(err) => Err(io::Error::new(Other, err)),
+        Err(err) => Err(io::Error::other(err)),
     }
 }
 
